@@ -1,42 +1,66 @@
-# Website Chatbot
-AI Based Chatbot that analyzes Any Website.
+# Siteseer: chat with any website
 
-## Project Overview
-- Python based chatbot that allows the user to enter a website for analysis.
-- Analysis includes description, technical description, title, links, word count and headings.
-- The project also implements a basic frontend using HTML, CSS and JS to make the chatbot look like a conversational agent.
-- A follow-up tool has been implemented using SQLite that temporarily stores URL data. If the same URL is entered twice by the user, the database recognises it and asks if the user wants to connect to a sales representative.
-- Python Libraries used are Flask, Requests, BeautifulSoup, re, datetime and sqlite3
-- This feature could potentially serve as a CRM dashboard.
+Paste a link. Siteseer crawls the site politely, builds a report card, and answers questions about it with citations to the exact passage it used.
 
-## Project Objectives
-- No data is stored in proprietary data and the program functions only on dynamic data.
-- The chatbot must be able to intepret any given website.
-- The system incorporates a database where the URL is logged in order to implement the Follow-Up Feature.
-- The code is clean with comments explaining every line and follows best practices.
+This is version 2 of my 2025 website chatbot. The original Flask app and its keyword classifier are kept in [`v1/`](v1/).
 
-## Flowchart & Process Diagram
+## Features
 
-![Flowchart](https://github.com/user-attachments/assets/c23a68eb-b07a-4cc8-a4af-7b509d4fcd9b)
+- **Polite crawler.** Breadth-first and same-site, up to 15 pages, shortest paths first. It honours robots.txt and caps page size and request rate.
+- **Safe to expose.** Every URL and every redirect hop is resolved and checked. Private, loopback, link-local and other reserved addresses are refused (so no `169.254.169.254`). There are per-IP rate limits and a daily cap on LLM calls.
+- **Report card:**
+  - SEO, security-header and accessibility checklists, each scored out of 100;
+  - 40+ technology fingerprints from page source and response headers;
+  - the home page's heading outline, word counts per page, and a map of internal and external links;
+  - export to Markdown.
+- **Grounded chat:**
+  - Pages are split into passages tagged with their page and section, and BM25 retrieves the best ones for each question.
+  - An LLM (Llama 3.3 70B via Together AI by default; any OpenAI-compatible API works) streams an answer that cites each passage it used.
+  - Click a citation to see the passage and open the page.
+- **Slash commands** keep v1's features: `/title`, `/describe`, `/headings`, `/links`, `/words`, `/tech`, plus `/seo`, `/security`, `/pages` and `/help`.
+- **v1's keyword classifier** (six categories, about 60 weighted keywords each) still runs as an offline first guess, next to the LLM's summary.
+- **24-hour memory, reworked.** v1 remembered each URL for 24 hours. Here a site analysed again within 24 hours reuses its earlier crawl (Re-crawl forces a fresh one). Sessions live in memory and expire after an hour; nothing is written to disk.
+- **Works without an API key.** Without a key, answers quote the closest passages instead.
+- **Interface:**
+  - light and dark themes, a mobile layout, and full keyboard use (`/` focuses the chat);
+  - shareable links: `/?url=example.com&ask=What%20do%20they%20sell%3F`.
 
-![Process Diagram](https://github.com/user-attachments/assets/b890015d-84a6-41a2-a987-704b6ebae7f2)
+## Stack
 
-## Data Privacy
-- None of the data entered by the user except for the URL is stored in any database.
-- As soon as the user enters a new URL, the old data is erased.
-- Only the URL entered is stored in a database that resets every 24 hours. This is done in order to implement a CRM system and notify the user if they want to talk to a sales representative.
-- The website data and the conversations are loaded dynamically.
+Python 3.12 · FastAPI · httpx · BeautifulSoup · server-sent events. The front end is vanilla HTML/CSS/JS with no build step, and Docker is used for deployment.
 
-## CRM System Features
-- Chatbot interactions are logged in the database.
-- A Follow-Up feature as mentioned before is implemented.
+## Run it
 
-## Project Demo
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+export TOGETHER_API_KEY=...          # optional
+uvicorn app.main:app --reload
+```
 
-https://github.com/user-attachments/assets/7f5dc726-0786-4e22-8d3d-7916f46fac7e
+Open http://127.0.0.1:8000.
 
-## Installation Procedure
-- Clone the Repository
-- Install the required Python libraries as seen in requirements.txt
-- Run app.py
-- The program should work now with no runtime issues at a localhost port.
+| Variable | Default | Purpose |
+|---|---|---|
+| `TOGETHER_API_KEY` / `LLM_API_KEY` | none | API key; without it, chat answers quote passages |
+| `LLM_BASE_URL` | `https://api.together.xyz/v1` | Any OpenAI-compatible endpoint |
+| `LLM_MODEL` | `meta-llama/Llama-3.3-70B-Instruct-Turbo` | Model name |
+| `LLM_DAILY_CAP` | `3000` | Daily limit on LLM calls |
+| `ANALYZE_PER_HOUR` / `CHAT_PER_HOUR` | `15` / `90` | Per-IP rate limits |
+
+To develop the front end without a key, run `uvicorn tests.mock_llm:app --port 8773` and set `LLM_BASE_URL=http://127.0.0.1:8773/v1 LLM_API_KEY=test`.
+
+## Tests
+
+```bash
+pip install pytest && pytest -q
+```
+
+## Layout
+
+```
+app/        main.py (API + SSE) · crawler.py · analyze.py · retrieval.py (BM25) · llm.py · safety.py · keywords.py (from v1)
+static/     index.html · app.css · app.js · md.js (safe markdown renderer)
+tests/      unit tests and a mock LLM server
+v1/         the original 2025 Flask chatbot
+```
