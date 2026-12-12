@@ -101,6 +101,10 @@
   $$(".examples button").forEach((b) => b.addEventListener("click", () => { $("#url").value = b.dataset.ex; $("#url-form").requestSubmit(); }));
   $("#mini-form").addEventListener("submit", (e) => { e.preventDefault(); const v = $("#mini-url").value; $("#mini-url").value = ""; analyse(v, S.depth); });
   $("#recrawl").addEventListener("click", () => analyse(S.url, S.depth, true));
+  $("#share").addEventListener("click", async () => {
+    const link = `${location.origin}/?url=${encodeURIComponent(S.url)}&depth=${S.depth}`;
+    try { await navigator.clipboard.writeText(link); toast("Link copied: it reopens this analysis"); } catch (e) { prompt("Copy this link", link); }
+  });
   $("#newsite").addEventListener("click", () => { setState("idle"); $("#url").value = ""; $("#url").focus(); });
 
   /* ---------- report ---------- */
@@ -156,7 +160,7 @@
     let h = "";
     if (name === "pages") {
       const max = Math.max(1, ...r.pages.map((p) => p.words));
-      h = `<ul class="rlist">${r.pages.map((p) => `<li class="pg"><a href="${esc(p.url)}" target="_blank" rel="noopener nofollow" title="${esc(p.url)}">${esc(p.title)}</a><div class="pg-meta"><span>${fmt(p.words)} words</span><div class="pg-bar"><i style="width:${(p.words / max * 100).toFixed(1)}%"></i></div><span>${p.ms} ms</span></div></li>`).join("")}</ul>`;
+      h = `<ul class="rlist">${r.pages.map((p) => `<li class="pg"><div class="pg-top"><a href="${esc(p.url)}" target="_blank" rel="noopener nofollow" title="${esc(p.url)}">${esc(p.title)}</a><span class="pg-acts"><button type="button" class="mini" data-ask-page="${esc(p.title)}" title="Ask about this page">Ask</button><a class="mini" href="${esc(p.url)}" target="_blank" rel="noopener nofollow" title="Open page">↗</a></span></div><div class="pg-meta"><span>${fmt(p.words)} words</span><div class="pg-bar"><i style="width:${(p.words / max * 100).toFixed(1)}%"></i></div><span>${p.ms} ms</span></div></li>`).join("")}</ul>`;
       if (r.crawl?.robots_blocked) h += `<p class="empty">${r.crawl.robots_blocked} page(s) skipped because robots.txt asked crawlers not to fetch them.</p>`;
     } else if (name === "outline") {
       h = r.outline.length ? `<ul class="rlist ol">${r.outline.map((x) => `<li style="margin-left:${(x.level - 1) * 14}px"><span class="lv">H${x.level}</span>${esc(x.text)}</li>`).join("")}</ul>` : '<p class="empty">No headings on the home page.</p>';
@@ -176,6 +180,10 @@
       h += r.top_domains.length ? `<ul class="rlist">${r.top_domains.map((d) => `<li class="dom"><span>${esc(d.domain)}</span><span class="bar2"><i style="width:${(d.count / max * 100).toFixed(0)}%"></i></span><b>${d.count}</b></li>`).join("")}</ul>` : '<p class="empty">No external links.</p>';
     }
     body.innerHTML = h;
+    $$("[data-ask-page]", body).forEach((b) => b.addEventListener("click", () => {
+      if (matchMedia("(max-width: 900px)").matches) showPane("chat");
+      send(`Summarise the page "${b.dataset.askPage}" in a few bullet points.`);
+    }));
   }
   $$(".rtabs button").forEach((b) => b.addEventListener("click", () => selectTab(b.dataset.rt)));
 
@@ -206,6 +214,14 @@
   const msgs = $("#msgs");
   const COMMANDS = [["/describe", "What kind of site is this?"], ["/title", "Title, description, language"], ["/headings", "Home page outline"], ["/links", "Internal and external links"], ["/words", "Word count per page"], ["/tech", "Detected technology"], ["/seo", "SEO checklist"], ["/security", "Security headers"], ["/pages", "Pages crawled"], ["/help", "All commands"]];
 
+  const QUICK = [
+    ["✦ Summarise", "Summarise what this website is about in 5 bullet points."],
+    ["👥 Who is it for?", "Who is this website for, and what does it offer them?"],
+    ["✉ Contact", "How can I contact them? List every contact method the site mentions."],
+    ["🆕 What's new", "What is the most recent news or update on this site?"],
+    ["▦ Key facts", "Give me the key facts from this site as a small table."],
+    ["❓ FAQ", "Write 5 FAQs a visitor might have, answered from the site."],
+  ];
   function resetChat() {
     msgs.innerHTML = ""; S.history = []; S.sources = {};
     renderWelcome();
@@ -218,7 +234,7 @@
       msgs.prepend(w);
     }
     const qs = (S.insight.questions || []).slice(0, 4);
-    w.innerHTML = `<div class="av">S</div><div class="bubble welcome"><h3>I've read ${S.report.totals.pages} page${S.report.totals.pages === 1 ? "" : "s"} of ${esc(S.report.host)}.</h3><p>Ask me anything about it. I'll answer from what's on the site and cite each source.</p><div class="sugg">${qs.map((q) => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join("")}${["/describe", "/tech", "/seo", "/headings"].map((c) => `<button type="button" class="cmd" data-q="${c}">${c}</button>`).join("")}</div></div>`;
+    w.innerHTML = `<div class="av">S</div><div class="bubble welcome"><h3>I've read ${S.report.totals.pages} page${S.report.totals.pages === 1 ? "" : "s"} of ${esc(S.report.host)}.</h3><p>Ask me anything about it. I'll answer from what's on the site and cite each source.</p>${qs.length ? `<p class="sugg-h">Suggested for this site</p><div class="sugg">${qs.map((q) => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>` : ""}<p class="sugg-h">Quick asks</p><div class="sugg quick">${QUICK.map(([label, q]) => `<button type="button" data-q="${esc(q)}">${label}</button>`).join("")}</div><p class="sugg-h">Instant reports</p><div class="sugg">${["/describe", "/tech", "/seo", "/security", "/headings", "/links", "/words"].map((c) => `<button type="button" class="cmd" data-q="${c}">${c}</button>`).join("")}</div></div>`;
     $$(".sugg button", w).forEach((b) => b.addEventListener("click", () => send(b.dataset.q)));
   }
 

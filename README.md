@@ -1,5 +1,7 @@
 # Siteseer: chat with any website
 
+**Live demo: [chatbot.anirudhr.tech](https://chatbot.anirudhr.tech)** · All demos: [anirudhr.tech](https://anirudhr.tech) · Research and CV: [anirudhr.me](https://anirudhr.me)
+
 Paste a link. Siteseer crawls the site politely, builds a report card, and answers questions about it with citations to the exact passage it used.
 
 This is version 2 of my 2025 website chatbot. The original Flask app and its keyword classifier are kept in [`v1/`](v1/).
@@ -15,7 +17,7 @@ This is version 2 of my 2025 website chatbot. The original Flask app and its key
   - export to Markdown.
 - **Grounded chat:**
   - Pages are split into passages tagged with their page and section, and BM25 retrieves the best ones for each question.
-  - An LLM (Llama 3.3 70B via Together AI by default; any OpenAI-compatible API works) streams an answer that cites each passage it used.
+  - An LLM (DeepSeek V4.1 Flash via Together AI in the live demo; any OpenAI-compatible API works) streams an answer that cites each passage it used.
   - Click a citation to see the passage and open the page.
 - **Slash commands** keep v1's features: `/title`, `/describe`, `/headings`, `/links`, `/words`, `/tech`, plus `/seo`, `/security`, `/pages` and `/help`.
 - **v1's keyword classifier** (six categories, about 60 weighted keywords each) still runs as an offline first guess, next to the LLM's summary.
@@ -23,7 +25,8 @@ This is version 2 of my 2025 website chatbot. The original Flask app and its key
 - **Works without an API key.** Without a key, answers quote the closest passages instead.
 - **Interface:**
   - light and dark themes, a mobile layout, and full keyboard use (`/` focuses the chat);
-  - shareable links: `/?url=example.com&ask=What%20do%20they%20sell%3F`.
+  - one-click quick asks (summarise, who it is for, contact details, what is new, key facts, FAQ), an **Ask** button on every crawled page, and instant report commands;
+  - a **Share link** button, plus shareable links of the form `/?url=example.com&ask=What%20do%20they%20sell%3F`.
 
 ## Stack
 
@@ -44,7 +47,9 @@ Open http://127.0.0.1:8000.
 |---|---|---|
 | `TOGETHER_API_KEY` / `LLM_API_KEY` | none | API key; without it, chat answers quote passages |
 | `LLM_BASE_URL` | `https://api.together.xyz/v1` | Any OpenAI-compatible endpoint |
-| `LLM_MODEL` | `meta-llama/Llama-3.3-70B-Instruct-Turbo` | Model name |
+| `LLM_MODEL` | `deepseek-ai/DeepSeek-V4.1-Flash-1017` | Model name |
+| `LLM_EXTRA` | none | JSON merged into every request, e.g. `{"reasoning":{"enabled":false}}` for reasoning models |
+| `LLM_MIN_TOKENS` | `0` | Minimum token budget for each call |
 | `LLM_DAILY_CAP` | `3000` | Daily limit on LLM calls |
 | `ANALYZE_PER_HOUR` / `CHAT_PER_HOUR` | `15` / `90` | Per-IP rate limits |
 
