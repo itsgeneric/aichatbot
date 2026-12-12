@@ -129,7 +129,7 @@ async def make_insight(report: dict, parsed: list) -> dict:
         f"Outline:\n{outline}\n\nContent sample:\n" + "\n\n".join(sample)[:9000]
     )
     try:
-        out = llm.parse_json(await llm.complete([{"role": "user", "content": prompt}], max_tokens=450, json_mode=True))
+        out = llm.parse_json(await llm.complete([{"role": "user", "content": prompt}], max_tokens=1200, json_mode=True))
     except (httpx.HTTPError, KeyError, ValueError):
         return {}
     qs = [q for q in out.get("questions", []) if isinstance(q, str)][:4]
@@ -324,11 +324,16 @@ async def chat(body: ChatIn, request: Request):
         for t in body.history[-6:]:
             messages.append({"role": t.role, "content": re.sub(r"\s+", " ", t.content)[:1500]})
         messages.append({"role": "user", "content": f"Excerpts:\n{excerpts}\n\nQuestion: {msg}"})
+        got = 0
         try:
-            async for d in llm.stream(messages):
+            async for d in llm.stream(messages, max_tokens=1600):
+                got += len(d)
                 yield sse("delta", {"text": d})
         except httpx.HTTPError:
             yield sse("error", {"msg": "The language model didn't respond. Please try again in a moment."})
+            return
+        if not got:
+            yield sse("error", {"msg": "The language model returned an empty answer. Please try again."})
             return
         yield sse("done", {})
 

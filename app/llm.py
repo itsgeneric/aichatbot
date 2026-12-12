@@ -1,16 +1,28 @@
-"""Minimal client for any OpenAI-compatible chat API (Together AI by default), with streaming."""
+"""Minimal client for any OpenAI-compatible chat API (Together AI by default), with streaming.
+
+Works with reasoning ("thinking") models too: LLM_EXTRA adds provider options to every request
+(for example {"reasoning": {"enabled": false}}), LLM_MIN_TOKENS raises short token budgets, and any
+<think>...</think> text in the answer is removed.
+"""
 from __future__ import annotations
 
 import json
 import os
+import re
 from typing import AsyncIterator
 
 import httpx
 
 BASE_URL = os.environ.get("LLM_BASE_URL", "https://api.together.xyz/v1").rstrip("/")
 API_KEY = os.environ.get("LLM_API_KEY") or os.environ.get("TOGETHER_API_KEY", "")
-MODEL = os.environ.get("LLM_MODEL", "meta-llama/Llama-3.3-70B-Instruct-Turbo")
-TIMEOUT = httpx.Timeout(60.0, connect=10.0)
+MODEL = os.environ.get("LLM_MODEL", "deepseek-ai/DeepSeek-V4.1-Flash-1017")
+try:
+    EXTRA = json.loads(os.environ.get("LLM_EXTRA", "") or "{}")
+except json.JSONDecodeError:
+    EXTRA = {}
+MIN_TOKENS = int(os.environ.get("LLM_MIN_TOKENS", "0") or 0)
+TIMEOUT = httpx.Timeout(120.0, connect=10.0)
+THINK = re.compile(r"<think>.*?</think>", re.S)
 
 
 def available() -> bool:
@@ -21,18 +33,32 @@ def _headers() -> dict:
     return {"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"}
 
 
+def _body(messages: list[dict], max_tokens: int, temperature: float, **kw) -> dict:
+    body = {"model": MODEL, "messages": messages, "max_tokens": max(max_tokens, MIN_TOKENS), "temperature": temperature, **kw}
+    body.update(EXTRA)
+    return body
+
+
+def strip_thinking(text: str) -> str:
+    text = THINK.sub("", text or "")
+    if "</think>" in text:  # opening tag was cut off or sent separately
+        text = text.split("</think>", 1)[1]
+    return text.strip()
+
+
 async def complete(messages: list[dict], *, max_tokens: int = 500, temperature: float = 0.2, json_mode: bool = False) -> str:
-    body = {"model": MODEL, "messages": messages, "max_tokens": max_tokens, "temperature": temperature}
+    body = _body(messages, max_tokens, temperature)
     if json_mode:
         body["response_format"] = {"type": "json_object"}
     async with httpx.AsyncClient(timeout=TIMEOUT) as c:
         r = await c.post(f"{BASE_URL}/chat/completions", headers=_headers(), json=body)
         r.raise_for_status()
-        return r.json()["choices"][0]["message"]["content"] or ""
+        return strip_thinking(r.json()["choices"][0]["message"].get("content") or "")
 
 
 async def stream(messages: list[dict], *, max_tokens: int = 900, temperature: float = 0.3) -> AsyncIterator[str]:
-    body = {"model": MODEL, "messages": messages, "max_tokens": max_tokens, "temperature": temperature, "stream": True}
+    body = _body(messages, max_tokens, temperature, stream=True)
+    state, buf = "start", ""  # start -> (think ->) out
     async with httpx.AsyncClient(timeout=TIMEOUT) as c:
         async with c.stream("POST", f"{BASE_URL}/chat/completions", headers=_headers(), json=body) as r:
             if r.status_code >= 400:
@@ -48,8 +74,30 @@ async def stream(messages: list[dict], *, max_tokens: int = 900, temperature: fl
                     delta = json.loads(data)["choices"][0].get("delta", {}).get("content")
                 except (json.JSONDecodeError, KeyError, IndexError):
                     continue
-                if delta:
+                if not delta:
+                    continue
+                if state == "out":
                     yield delta
+                    continue
+                buf += delta
+                if state == "start":
+                    head = buf.lstrip()
+                    if not head or ("<think>".startswith(head) and len(head) < 7):
+                        continue  # not enough text yet to tell
+                    if head.startswith("<think>"):
+                        state = "think"
+                    else:
+                        state = "out"
+                        yield buf
+                        buf = ""
+                        continue
+                if state == "think" and "</think>" in buf:
+                    rest = buf.split("</think>", 1)[1].lstrip()
+                    state, buf = "out", ""
+                    if rest:
+                        yield rest
+    if state == "start" and buf.strip():
+        yield buf
 
 
 def parse_json(text: str) -> dict:
